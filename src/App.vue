@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { inject } from '@vercel/analytics'
 import { api } from './services/api'
 
 const AUTH_KEY = 'husm-auth'
@@ -1343,6 +1344,9 @@ watch([activeView, canManage], async () => {
 onMounted(() => {
   isIosDevice.value = detectIosDevice()
   updateStandaloneMode()
+
+  // Initialize Vercel Analytics
+  inject()
 
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
   window.addEventListener('appinstalled', handleAppInstalled)
