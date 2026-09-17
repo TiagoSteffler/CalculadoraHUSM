@@ -142,6 +142,20 @@ const handleHardReload = async () => {
   }
 }
 
+const showScrollTop = ref(false)
+
+const handleScroll = () => {
+  if (typeof window !== 'undefined') {
+    showScrollTop.value = window.scrollY > 200
+  }
+}
+
+const scrollToTop = () => {
+  if (typeof window !== 'undefined') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+}
+
 const resetAdminListSizing = () => {
   if (!adminListRef.value) {
     return
@@ -202,8 +216,50 @@ const handleAdminLayoutChange = () => {
   syncAdminListHeight()
 }
 
+const PRESENTATION_TYPES = [
+  { id: 'ampola', label: 'Ampola' },
+  { id: 'frasco-ampola', label: 'Frasco-Ampola' },
+  { id: 'bolsa-sistema-fechado', label: 'Bolsa Sistema Fechado' }
+]
+
+const presentationVolumeLabel = computed(() => {
+  const type = newMedication.presentationType
+  if (type === 'frasco-ampola') return 'Volume do Frasco-Ampola (mL)'
+  if (type === 'bolsa-sistema-fechado') return 'Volume da Bolsa Sistema Fechado (mL)'
+  return 'Volume da Ampola (mL)'
+})
+
+const presentationAmountLabel = computed(() => {
+  const type = newMedication.presentationType
+  if (type === 'frasco-ampola') return 'Quantidade no Frasco-Ampola (mg)'
+  if (type === 'bolsa-sistema-fechado') return 'Quantidade na Bolsa Sistema Fechado (mg)'
+  return 'Quantidade na Ampola (mg)'
+})
+
+const selectedMedicationPresentationLabel = computed(() => {
+  const type = selectedMedication.value?.presentationType
+  if (type === 'frasco-ampola') return 'Frasco-Ampola'
+  if (type === 'bolsa-sistema-fechado') return 'Bolsa Sistema Fechado'
+  return 'Ampola'
+})
+
+const selectedMedicationVolumeLabel = computed(() => {
+  const type = selectedMedication.value?.presentationType
+  if (type === 'frasco-ampola') return 'Volume do Frasco-Ampola (mL)'
+  if (type === 'bolsa-sistema-fechado') return 'Volume da Bolsa Sistema Fechado (mL)'
+  return 'Volume da Ampola (mL)'
+})
+
+const selectedMedicationAmountLabel = computed(() => {
+  const type = selectedMedication.value?.presentationType
+  if (type === 'frasco-ampola') return 'Quantidade no Frasco-Ampola (mg)'
+  if (type === 'bolsa-sistema-fechado') return 'Quantidade na Bolsa Sistema Fechado (mg)'
+  return 'Quantidade na Ampola (mg)'
+})
+
 const newMedication = reactive({
   name: '',
+  presentationType: 'ampola',
   variation: '',
   volumeMl: '',
   amountMg: '',
@@ -408,6 +464,10 @@ const normalizeMedication = (medication) => {
 
   normalized.id = String(medication.id ?? '')
   normalized.name = String(medication.name ?? '')
+  const rawType = String(medication.presentationType ?? '')
+  normalized.presentationType = ['ampola', 'frasco-ampola', 'bolsa-sistema-fechado'].includes(rawType)
+    ? rawType
+    : 'ampola'
   normalized.variation = String(medication.variation ?? '')
   normalized.volumeMl = Number(medication.volumeMl ?? 0)
   normalized.amountMg = Number(medication.amountMg ?? 0)
@@ -728,6 +788,7 @@ const clearCalculator = () => {
 
 const resetNewMedication = () => {
   newMedication.name = ''
+  newMedication.presentationType = 'ampola'
   newMedication.variation = ''
   newMedication.volumeMl = ''
   newMedication.amountMg = ''
@@ -752,6 +813,10 @@ const resetNewMedication = () => {
 
 const populateMedicationForm = (medication) => {
   newMedication.name = medication.name
+  const rawType = String(medication.presentationType ?? '')
+  newMedication.presentationType = ['ampola', 'frasco-ampola', 'bolsa-sistema-fechado'].includes(rawType)
+    ? rawType
+    : 'ampola'
   newMedication.variation = medication.variation
   newMedication.volumeMl = String(medication.volumeMl)
   newMedication.amountMg = String(medication.amountMg)
@@ -1213,6 +1278,7 @@ const addMedication = async () => {
 
   const medicationData = {
     name,
+    presentationType: newMedication.presentationType || 'ampola',
     variation,
     volumeMl,
     amountMg,
@@ -1335,7 +1401,7 @@ watch(authRole, (role) => {
   }
 })
 
-watch([activeView, canManage], async () => {
+watch([activeView, canManage, medications, adminSearchTerm], async () => {
   await nextTick()
   setupAdminListSync()
 })
@@ -1366,9 +1432,12 @@ onMounted(() => {
   }
 
   setupAdminListSync()
+  window.addEventListener('scroll', handleScroll, { passive: true })
+  handleScroll()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
   window.removeEventListener('appinstalled', handleAppInstalled)
 
@@ -1608,7 +1677,9 @@ loadMedications()
               <div class="med-head">
                 <div>
                   <h2>{{ selectedMedication.name }}</h2>
-                  <p class="med-variation">{{ selectedMedication.variation }}</p>
+                  <p class="med-variation">
+                    {{ selectedMedicationPresentationLabel }} <span class="variation-sep">|</span> {{ selectedMedication.variation }}
+                  </p>
                 </div>
               </div>
 
@@ -1672,12 +1743,12 @@ loadMedications()
 
               <div class="form-grid">
                 <label class="field-group">
-                  <span>Volume da ampola (mL)</span>
+                  <span>{{ selectedMedicationVolumeLabel }}</span>
                   <input class="input" :value="selectedMedication.volumeMl" readonly />
                 </label>
 
                 <label class="field-group">
-                  <span>Quantidade na ampola (mg)</span>
+                  <span>{{ selectedMedicationAmountLabel }}</span>
                   <input class="input" :value="selectedMedication.amountMg" readonly />
                 </label>
 
@@ -1785,13 +1856,32 @@ loadMedications()
       </section>
 
       <section v-if="canManage && activeView === 'admin'" class="admin-layout">
-        <article ref="adminFormRef" class="card admin-form-card">
+        <article ref="adminFormRef" class="card admin-form-card" >
           <h2>Cadastro de medicamentos</h2>
           <!--<p class="muted">
             Área administrativa para adicionar novos medicamentos à base local da aplicação.
           </p>-->
 
           <form class="admin-form" @submit.prevent="addMedication">
+            <fieldset class="field-group presentation-type-fieldset">
+              <legend class="field-label-text">Apresentação do medicamento</legend>
+              <div class="presentation-type-grid">
+                <label
+                  v-for="type in PRESENTATION_TYPES"
+                  :key="type.id"
+                  class="radio-card-label"
+                >
+                  <input
+                    v-model="newMedication.presentationType"
+                    type="radio"
+                    name="presentationType"
+                    :value="type.id"
+                  />
+                  <span>{{ type.label }}</span>
+                </label>
+              </div>
+            </fieldset>
+
             <label class="field-group">
               <span>Nome do medicamento</span>
               <input
@@ -1803,7 +1893,7 @@ loadMedications()
             </label>
 
             <label class="field-group">
-              <span>Volume da ampola (mL)</span>
+              <span>{{ presentationVolumeLabel }}</span>
               <input
                 v-model="newMedication.volumeMl"
                 class="input"
@@ -1815,7 +1905,7 @@ loadMedications()
             </label>
 
             <label class="field-group">
-              <span>Quantidade na ampola (mg)</span>
+              <span>{{ presentationAmountLabel }}</span>
               <input
                 v-model="newMedication.amountMg"
                 class="input"
@@ -2168,5 +2258,18 @@ loadMedications()
         </div>
       </div>
     </div>
+
+    <button
+      type="button"
+      class="scroll-top-btn"
+      :class="{ visible: showScrollTop }"
+      aria-label="Rolar para o topo"
+      title="Rolar para o topo da página"
+      @click="scrollToTop"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m18 15-6-6-6 6"/>
+      </svg>
+    </button>
   </main>
 </template>
