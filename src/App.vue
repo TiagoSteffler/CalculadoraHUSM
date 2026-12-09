@@ -1683,7 +1683,7 @@ loadMedications()
               </ul>
               <p v-else class="empty-text">Não informado.</p>
 
-              <p class="subtitle">Rediluição</p>
+              <p class="subtitle">Diluição</p>
               <div
                 v-for="group in redilutionDisplayGroups"
                 :key="group.label || 'padrão'"

@@ -3,5 +3,6 @@ dist
 .vscode
 .DS_Store
 *.local
-
+firebase.json
+firestore.rules
 rules.txt
