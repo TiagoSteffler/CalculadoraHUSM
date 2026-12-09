@@ -1775,7 +1775,7 @@ loadMedications()
                     </template>
                     <template v-else>
                       <label class="field-group">
-                        <span>Rediluir em (mL)</span>
+                        <span>Diluir em (mL)</span>
                         <input
                           class="input result"
                           :value="redilutionResults[0].value"
@@ -1805,7 +1805,7 @@ loadMedications()
                       <p v-if="result.customText" class="not-applicable-text">{{ result.customText }}</p>
                     </template>
                     <template v-else>
-                      <span class="result-caption">Rediluir em</span>
+                      <span class="result-caption">Diluir em</span>
                       <strong class="dual-result-value">{{ result.value || '—' }}</strong>
                       <p v-if="result.intervalLabel" class="hint">Intervalo aplicado: {{ result.intervalLabel }}</p>
                     </template>
