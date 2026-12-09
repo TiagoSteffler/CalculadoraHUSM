@@ -284,7 +284,7 @@ const newMedication = reactive({
 })
 
 const redilutionConfigSections = [
-  { key: 'redilutionStandard', label: 'Rediluição padrão', mode: 'single' },
+  { key: 'redilutionStandard', label: 'Diluição padrão', mode: 'single' },
   { key: 'redilutionEVDireto', label: 'EV Direto', mode: 'ev' },
   { key: 'redilutionEVIntermitente', label: 'EV Intermitente', mode: 'ev' },
   { key: 'redilutionPediatria', label: 'Pediatria', mode: 'age' },
@@ -602,7 +602,7 @@ const redilutionConfigDisplayLines = (config, legacyDiluition = []) => {
 
   if (config.notApplicable) {
     const custom = config.customText?.trim()
-    return custom ? parseMultilineInput(custom) : legacyDiluition?.length > 0 ? legacyDiluition : ['Não necessita rediluição.']
+    return custom ? parseMultilineInput(custom) : legacyDiluition?.length > 0 ? legacyDiluition : ['Não necessita diluição.']
   }
 
   return formatRedilutionIntervals(config.intervals || [])
@@ -616,7 +616,7 @@ const redilutionDisplayGroups = computed(() => {
 
   const activeConfigs = getActiveRedilutionConfigurations(medication)
   if (activeConfigs.length === 0) {
-    return [{ label: '', lines: ['Não necessita rediluição.'], observations: '' }]
+    return [{ label: '', lines: ['Não necessita diluição.'], observations: '' }]
   }
 
   return activeConfigs.map(({ label, config }) => ({
@@ -1097,13 +1097,13 @@ const getRedilutionResult = (doseMg, config) => {
   }
 
   if (config.intervals.length === 0) {
-    return { error: 'Nenhum intervalo de rediluição cadastrado.', observations }
+    return { error: 'Nenhum intervalo de diluição cadastrado.', observations }
   }
 
   const resolvedInterval = resolveRedilutionInterval(doseMg, config.intervals)
 
   if (!resolvedInterval) {
-    return { error: 'Nenhum intervalo de rediluição compatível com a dose informada.', observations }
+    return { error: 'Nenhum intervalo de diluição compatível com a dose informada.', observations }
   }
 
   const diluentNeeded = (doseMg * resolvedInterval.interval.volumeMl) / resolvedInterval.interval.amountMg
@@ -1180,7 +1180,7 @@ const calculateDose = () => {
     redilutionResults.value = [{
       label: '',
       notApplicable: true,
-      customText: 'Não necessita rediluição.',
+      customText: 'Não necessita diluição.',
       value: '',
       intervalLabel: '',
       observations: ''
@@ -1265,7 +1265,7 @@ const addMedication = async () => {
   }
 
   if (modes.length === 0) {
-    adminError.value = 'Ative ao menos uma opção de rediluição.'
+    adminError.value = 'Ative ao menos uma opção de diluição.'
     return
   }
 
@@ -1279,7 +1279,7 @@ const addMedication = async () => {
     !hasValidRedilutionConfig(redilutionAcessoCentral)
 
   if (hasInvalidConfig) {
-    adminError.value = 'Configure ao menos um intervalo válido ou marque "Não se aplica" para cada tipo de rediluição ativo.'
+    adminError.value = 'Configure ao menos um intervalo válido ou marque "Não se aplica" para cada tipo de diluição ativo.'
     return
   }
 
@@ -1761,9 +1761,9 @@ loadMedications()
                     </h4>
                     <template v-if="redilutionResults[0].notApplicable">
                       <div class="not-applicable-container">
-                        <span>Rediluição</span>
+                        <span>Diluição</span>
                         <div class="not-applicable-box">
-                          <div class="not-applicable-badge">Não necessita rediluição</div>
+                          <div class="not-applicable-badge">Não necessita diluição</div>
                           <div v-if="redilutionResults[0].customText" class="not-applicable-text">
                             {{ redilutionResults[0].customText }}
                           </div>
@@ -1780,7 +1780,7 @@ loadMedications()
                           class="input result"
                           :value="redilutionResults[0].value"
                           readonly
-                          placeholder="Resultado da rediluição"
+                          placeholder="Resultado da diluição"
                         />
                       </label>
                       <p v-if="redilutionResults[0].intervalLabel" class="hint">
@@ -1801,7 +1801,7 @@ loadMedications()
                   >
                     <h4>{{ result.label }}</h4>
                     <template v-if="result.notApplicable">
-                      <p class="not-applicable-badge">Não necessita rediluição</p>
+                      <p class="not-applicable-badge">Não necessita diluição</p>
                       <p v-if="result.customText" class="not-applicable-text">{{ result.customText }}</p>
                     </template>
                     <template v-else>
@@ -1825,7 +1825,7 @@ loadMedications()
             <h2>Selecione um medicamento</h2>
             <p>
               Ao escolher um item na busca, você verá a descrição, classe, reconstituição,
-              rediluição, tempo de infusão e a calculadora com os campos preenchidos.
+              diluição, tempo de infusão e a calculadora com os campos preenchidos.
             </p>
           </div>
         </article>
@@ -1973,7 +1973,7 @@ loadMedications()
 
             <fieldset class="field-group redilution-mode-fieldset">
               <legend>Modo de Diluição</legend>
-              <p class="hint">Ative uma ou mais formas de configurar a rediluição deste medicamento.</p>
+              <p class="hint">Ative uma ou mais formas de configurar a diluição deste medicamento.</p>
             </fieldset>
 
             <div class="dual-redilution-configs">
@@ -2061,7 +2061,7 @@ loadMedications()
                     <textarea
                       v-model="newMedication[item.key].customText"
                       class="input textarea"
-                      placeholder="Descreva os detalhes ou regras de rediluição"
+                      placeholder="Descreva os detalhes ou regras de diluição"
                       rows="3"
                     ></textarea>
                   </div>
