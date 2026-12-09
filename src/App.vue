@@ -6,11 +6,16 @@ import { api } from './services/api'
 const AUTH_KEY = 'husm-auth'
 const RECENT_KEY = 'husm-recent-searches'
 const REPO_URL = 'https://github.com/TiagoSteffler/CalculadoraHUSM'
+const BASE_URL = import.meta.env.BASE_URL || './'
+const LOGO_DESKTOP_URL = `${BASE_URL}images/marca/Marca%20horizontal%20slogan%20png.png`
+const LOGO_MOBILE_URL = `${BASE_URL}images/marca/Marca%20horizontal%20png.png`
 
 const loginUser = ref('')
 const loginPassword = ref('')
 const loginError = ref('')
 const loginLoading = ref(false)
+const isAdminLoginOpen = ref(false)
+const adminDialogRef = ref(null)
 const isAboutOpen = ref(false)
 const authUser = ref('')
 const authRole = ref('')
@@ -25,6 +30,7 @@ const showInstallCard = computed(() => !isStandaloneMode.value)
 let displayModeQuery = null
 let adminLayoutQuery = null
 let adminFormResizeObserver = null
+let cleanupDialogLightDismiss = null
 
 const searchTerm = ref('')
 const selectedMedication = ref(null)
@@ -46,6 +52,8 @@ const adminSuccess = ref('')
 const adminLoading = ref(false)
 const adminSearchTerm = ref('')
 const editingMedicationId = ref('')
+const isAdminFormCollapsed = ref(false)
+const isAdminListCollapsed = ref(false)
 const adminFormRef = ref(null)
 const adminListRef = ref(null)
 const isSettingVariation = ref(false)
@@ -57,21 +65,14 @@ const createRedilutionInterval = () => ({
   volumeMl: ''
 })
 
-const createRedilutionConfig = () => ({
-  disabled: false,
+const createRedilutionConfig = (disabled = true) => ({
+  disabled,
   notApplicable: false,
   customText: '',
   hasObservations: false,
   observations: '',
   intervals: [createRedilutionInterval()]
 })
-
-const redilutionModeCategories = [
-  { id: 'single', label: 'Rediluição padrão' },
-  { id: 'ev', label: 'Por tipo EV (direto/intermitente)' },
-  { id: 'age', label: 'Por faixa etária (pediatria/adulto)' },
-  { id: 'access', label: 'Por tipo de acesso (periférico/central)' }
-]
 
 const detectIosDevice = () => {
   const ua = String(navigator?.userAgent ?? '').toLowerCase()
@@ -264,6 +265,7 @@ const newMedication = reactive({
   variation: '',
   volumeMl: '',
   amountMg: '',
+  hasDescription: false,
   description: '',
   classes: '',
   reconstituition: '',
@@ -281,28 +283,15 @@ const newMedication = reactive({
   infusionTime: ''
 })
 
-const redilutionConfigSections = computed(() => {
-  const sections = []
-  const modes = newMedication.redilutionModes || []
-
-  if (modes.includes('single')) {
-    sections.push({ key: 'redilutionStandard', label: 'Rediluição padrão', mode: 'single' })
-  }
-  if (modes.includes('ev')) {
-    sections.push({ key: 'redilutionEVDireto', label: 'EV Direto', mode: 'ev' })
-    sections.push({ key: 'redilutionEVIntermitente', label: 'EV Intermitente', mode: 'ev' })
-  }
-  if (modes.includes('age')) {
-    sections.push({ key: 'redilutionPediatria', label: 'Pediatria', mode: 'age' })
-    sections.push({ key: 'redilutionAdulto', label: 'Adulto', mode: 'age' })
-  }
-  if (modes.includes('access')) {
-    sections.push({ key: 'redilutionAcessoPeriferico', label: 'Acesso Periférico', mode: 'access' })
-    sections.push({ key: 'redilutionAcessoCentral', label: 'Acesso Central', mode: 'access' })
-  }
-
-  return sections
-})
+const redilutionConfigSections = [
+  { key: 'redilutionStandard', label: 'Rediluição padrão', mode: 'single' },
+  { key: 'redilutionEVDireto', label: 'EV Direto', mode: 'ev' },
+  { key: 'redilutionEVIntermitente', label: 'EV Intermitente', mode: 'ev' },
+  { key: 'redilutionPediatria', label: 'Pediatria', mode: 'age' },
+  { key: 'redilutionAdulto', label: 'Adulto', mode: 'age' },
+  { key: 'redilutionAcessoPeriferico', label: 'Acesso Periférico', mode: 'access' },
+  { key: 'redilutionAcessoCentral', label: 'Acesso Central', mode: 'access' }
+]
 
 const buildVariationLabel = (amount, volume) => {
   const amountText = String(amount ?? '').trim()
@@ -793,6 +782,7 @@ const resetNewMedication = () => {
   newMedication.variation = ''
   newMedication.volumeMl = ''
   newMedication.amountMg = ''
+  newMedication.hasDescription = false
   newMedication.description = ''
   newMedication.classes = ''
   newMedication.reconstituition = ''
@@ -821,16 +811,19 @@ const populateMedicationForm = (medication) => {
   newMedication.variation = medication.variation
   newMedication.volumeMl = String(medication.volumeMl)
   newMedication.amountMg = String(medication.amountMg)
-  newMedication.description = medication.description
+  const desc = String(medication.description ?? '').trim()
+  newMedication.hasDescription = Boolean(desc)
+  newMedication.description = desc
   newMedication.classes = medication.classes.join(', ')
   newMedication.reconstituition = medication.reconstituition.join('\n')
 
-  newMedication.redilutionModes = Array.isArray(medication.redilutionModes) && medication.redilutionModes.length > 0
-    ? [...medication.redilutionModes]
+  const activeModes = Array.isArray(medication.redilutionModes) && medication.redilutionModes.length > 0
+    ? medication.redilutionModes
     : [medication.redilutionMode || 'single']
+  newMedication.redilutionModes = [...activeModes]
 
-  const populateRedilutionConfig = (target, source) => {
-    target.disabled = Boolean(source?.disabled)
+  const populateRedilutionConfig = (target, source, isModeActive) => {
+    target.disabled = isModeActive ? Boolean(source?.disabled) : true
     target.notApplicable = Boolean(source?.notApplicable)
     target.customText = String(source?.customText ?? '')
     target.hasObservations = Boolean(source?.hasObservations || source?.observations)
@@ -848,13 +841,13 @@ const populateMedicationForm = (medication) => {
     notApplicable: medication.redilutionNotApplicable,
     customText: medication.redilutionCustomText,
     intervals: medication.redilutionIntervals
-  })
-  populateRedilutionConfig(newMedication.redilutionEVDireto, medication.redilutionEVDireto)
-  populateRedilutionConfig(newMedication.redilutionEVIntermitente, medication.redilutionEVIntermitente)
-  populateRedilutionConfig(newMedication.redilutionPediatria, medication.redilutionPediatria)
-  populateRedilutionConfig(newMedication.redilutionAdulto, medication.redilutionAdulto)
-  populateRedilutionConfig(newMedication.redilutionAcessoPeriferico, medication.redilutionAcessoPeriferico || medication.redilutionPeriferico)
-  populateRedilutionConfig(newMedication.redilutionAcessoCentral, medication.redilutionAcessoCentral || medication.redilutionCentral)
+  }, activeModes.includes('single'))
+  populateRedilutionConfig(newMedication.redilutionEVDireto, medication.redilutionEVDireto, activeModes.includes('ev'))
+  populateRedilutionConfig(newMedication.redilutionEVIntermitente, medication.redilutionEVIntermitente, activeModes.includes('ev'))
+  populateRedilutionConfig(newMedication.redilutionPediatria, medication.redilutionPediatria, activeModes.includes('age'))
+  populateRedilutionConfig(newMedication.redilutionAdulto, medication.redilutionAdulto, activeModes.includes('age'))
+  populateRedilutionConfig(newMedication.redilutionAcessoPeriferico, medication.redilutionAcessoPeriferico || medication.redilutionPeriferico, activeModes.includes('access'))
+  populateRedilutionConfig(newMedication.redilutionAcessoCentral, medication.redilutionAcessoCentral || medication.redilutionCentral, activeModes.includes('access'))
 
   newMedication.redilutionNotApplicable = Boolean(newMedication.redilutionStandard.notApplicable)
   newMedication.redilutionCustomText = String(newMedication.redilutionStandard.customText ?? '')
@@ -875,7 +868,7 @@ const startMedicationEdition = (medication) => {
   editingMedicationId.value = medication.id
   populateMedicationForm(medication)
   adminError.value = ''
-  adminSuccess.value = 'Modo de edição ativado para o medicamento selecionado.'
+  adminSuccess.value = 'Edição para o medicamento selecionado.'
 }
 
 const scrollToAdminForm = async () => {
@@ -894,6 +887,7 @@ const scrollToAdminForm = async () => {
 }
 
 const editMedicationFromAdminSearch = (medication) => {
+  isAdminFormCollapsed.value = false
   startMedicationEdition(medication)
   void scrollToAdminForm()
 }
@@ -941,6 +935,26 @@ const commitAdminSearch = () => {
   }
 }
 
+const openAdminLogin = () => {
+  loginError.value = ''
+  isAdminLoginOpen.value = true
+  adminDialogRef.value?.showModal()
+}
+
+const closeAdminLogin = () => {
+  isAdminLoginOpen.value = false
+  if (adminDialogRef.value?.open) {
+    adminDialogRef.value.close()
+  }
+}
+
+const onAdminDialogClose = () => {
+  isAdminLoginOpen.value = false
+  if (adminDialogRef.value) {
+    adminDialogRef.value.returnValue = ''
+  }
+}
+
 const handleLogin = async () => {
   const username = loginUser.value.trim().toLowerCase()
   const senha = loginPassword.value
@@ -957,6 +971,12 @@ const handleLogin = async () => {
     const response = await api.login(username, senha)
 
     const role = String(response.role ?? '').toUpperCase()
+
+    if (role !== 'ADMIN') {
+      await api.logout?.()
+      loginError.value = 'Acesso restrito ao perfil administrativo.'
+      return
+    }
     
     sessionStorage.setItem(
       AUTH_KEY,
@@ -971,8 +991,9 @@ const handleLogin = async () => {
     authRole.value = role
     authToken.value = response.token
     isAuthenticated.value = true
-    activeView.value = 'calculator'
+    activeView.value = 'admin'
     loginPassword.value = ''
+    closeAdminLogin()
     
     await loadMedications()
   } catch (error) {
@@ -994,10 +1015,7 @@ const handleLogout = () => {
   authUser.value = ''
   authRole.value = ''
   authToken.value = ''
-  selectedMedication.value = null
-  searchTerm.value = ''
   activeView.value = 'calculator'
-  clearCalculator()
   cancelMedicationEdition()
 }
 
@@ -1207,12 +1225,11 @@ const addMedication = async () => {
 
   const name = newMedication.name.trim()
   const variation = newMedication.variation.trim()
-  const description = newMedication.description.trim()
+  const description = newMedication.hasDescription ? newMedication.description.trim() : ''
   const volumeMl = Number(newMedication.volumeMl)
   const amountMg = Number(newMedication.amountMg)
   const classes = parseListInput(newMedication.classes)
   const reconstituition = parseMultilineInput(newMedication.reconstituition)
-  const modes = newMedication.redilutionModes || []
   const redilutionStandard = asRedilutionConfig(newMedication.redilutionStandard)
   const redilutionEVDireto = asRedilutionConfig(newMedication.redilutionEVDireto)
   const redilutionEVIntermitente = asRedilutionConfig(newMedication.redilutionEVIntermitente)
@@ -1220,6 +1237,11 @@ const addMedication = async () => {
   const redilutionAdulto = asRedilutionConfig(newMedication.redilutionAdulto)
   const redilutionAcessoPeriferico = asRedilutionConfig(newMedication.redilutionAcessoPeriferico)
   const redilutionAcessoCentral = asRedilutionConfig(newMedication.redilutionAcessoCentral)
+  const modes = []
+  if (!redilutionStandard.disabled) modes.push('single')
+  if (!redilutionEVDireto.disabled || !redilutionEVIntermitente.disabled) modes.push('ev')
+  if (!redilutionPediatria.disabled || !redilutionAdulto.disabled) modes.push('age')
+  if (!redilutionAcessoPeriferico.disabled || !redilutionAcessoCentral.disabled) modes.push('access')
   const infusionTime = parseMultilineInput(newMedication.infusionTime)
 
   if (!name || !variation) {
@@ -1227,8 +1249,8 @@ const addMedication = async () => {
     return
   }
 
-  if (!description) {
-    adminError.value = 'Informe uma descrição breve do medicamento.'
+  if (newMedication.hasDescription && !description) {
+    adminError.value = 'Informe uma descrição breve do medicamento ou desative a opção.'
     return
   }
 
@@ -1243,34 +1265,18 @@ const addMedication = async () => {
   }
 
   if (modes.length === 0) {
-    adminError.value = 'Selecione ao menos um modo de rediluição.'
+    adminError.value = 'Ative ao menos uma opção de rediluição.'
     return
   }
 
-  let hasInvalidConfig = false
-
-  if (modes.includes('single') && !hasValidRedilutionConfig(redilutionStandard)) {
-    hasInvalidConfig = true
-  }
-  if (modes.includes('ev') && (!hasValidRedilutionConfig(redilutionEVDireto) || !hasValidRedilutionConfig(redilutionEVIntermitente))) {
-    hasInvalidConfig = true
-  }
-  if (modes.includes('age') && (!hasValidRedilutionConfig(redilutionPediatria) || !hasValidRedilutionConfig(redilutionAdulto))) {
-    hasInvalidConfig = true
-  }
-  if (modes.includes('access') && (!hasValidRedilutionConfig(redilutionAcessoPeriferico) || !hasValidRedilutionConfig(redilutionAcessoCentral))) {
-    hasInvalidConfig = true
-  }
-
-  const allDisabledInSingle = modes.includes('single') && redilutionStandard.disabled
-  const allDisabledInEv = modes.includes('ev') && redilutionEVDireto.disabled && redilutionEVIntermitente.disabled
-  const allDisabledInAge = modes.includes('age') && redilutionPediatria.disabled && redilutionAdulto.disabled
-  const allDisabledInAccess = modes.includes('access') && redilutionAcessoPeriferico.disabled && redilutionAcessoCentral.disabled
-
-  if (allDisabledInSingle || allDisabledInEv || allDisabledInAge || allDisabledInAccess) {
-    adminError.value = 'Ao menos uma opção de rediluição deve permanecer ativa dentro de cada modo selecionado.'
-    return
-  }
+  const hasInvalidConfig =
+    !hasValidRedilutionConfig(redilutionStandard) ||
+    !hasValidRedilutionConfig(redilutionEVDireto) ||
+    !hasValidRedilutionConfig(redilutionEVIntermitente) ||
+    !hasValidRedilutionConfig(redilutionPediatria) ||
+    !hasValidRedilutionConfig(redilutionAdulto) ||
+    !hasValidRedilutionConfig(redilutionAcessoPeriferico) ||
+    !hasValidRedilutionConfig(redilutionAcessoCentral)
 
   if (hasInvalidConfig) {
     adminError.value = 'Configure ao menos um intervalo válido ou marque "Não se aplica" para cada tipo de rediluição ativo.'
@@ -1438,9 +1444,34 @@ onMounted(() => {
   setupAdminListSync()
   window.addEventListener('scroll', handleScroll, { passive: true })
   handleScroll()
+
+  if (adminDialogRef.value && !('closedBy' in HTMLDialogElement.prototype)) {
+    const dialogEl = adminDialogRef.value
+    const isOutside = (e) => {
+      const r = dialogEl.getBoundingClientRect()
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+    }
+    let pressedOutside = false
+    const onPointerDown = (e) => {
+      pressedOutside = isOutside(e)
+    }
+    const onPointerUp = (e) => {
+      if (pressedOutside && isOutside(e)) {
+        closeAdminLogin()
+      }
+      pressedOutside = false
+    }
+    dialogEl.addEventListener('pointerdown', onPointerDown)
+    dialogEl.addEventListener('pointerup', onPointerUp)
+    cleanupDialogLightDismiss = () => {
+      dialogEl.removeEventListener('pointerdown', onPointerDown)
+      dialogEl.removeEventListener('pointerup', onPointerUp)
+    }
+  }
 })
 
 onBeforeUnmount(() => {
+  cleanupDialogLightDismiss?.()
   window.removeEventListener('scroll', handleScroll)
   window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
   window.removeEventListener('appinstalled', handleAppInstalled)
@@ -1472,135 +1503,74 @@ loadMedications()
   <main class="app-shell">
     <header class="card hero">
       <div class="hero-title">
-        <p class="eyebrow">Hospital Universitário de Santa Maria</p>
-        <h1>Calculadora de Dosagem HUSM</h1>
-        <!--<p class="hero-text">
-          Ferramenta de apoio para regra de três de medicamentos com variações de
-          diluição, cálculo padrão e cálculo por peso.
-        </p>-->
+        <h1 class="sr-only">PEDSAFE — Calculadora de Dosagem HUSM</h1>
+        <picture class="hero-logo-picture">
+          <source
+            media="(max-width: 680px)"
+            :srcset="LOGO_MOBILE_URL"
+          />
+          <img
+            :src="LOGO_DESKTOP_URL"
+            alt="PEDSAFE - Cuidado a cada dose. Hospital Universitário de Santa Maria"
+            class="hero-logo"
+          />
+        </picture>
       </div>
-      <div v-if="isAuthenticated" class="hero-controls">
-        <div class="header-actions">
-          <span class="badge">Logado como {{ authUser }} ({{ roleLabel }})</span>
+      <div class="hero-controls">
+        <div v-if="canManage" class="header-actions" style="width:100%">
+          <span  class="badge" style="width:100%; text-align:center">Logado como {{ roleLabel }}</span>
         </div>
 
         <div class="header-nav">
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: activeView === 'calculator' }"
-            aria-label="Calculadora"
-            @click="activeView = 'calculator'"
-          >
-            <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calculator-icon lucide-calculator"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></span>
-            <span class="tab-text">Calculadora</span>
-          </button>
+          <template v-if="canManage">
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeView === 'calculator' }"
+              aria-label="Calculadora"
+              @click="activeView = 'calculator'"
+            >
+              <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calculator-icon lucide-calculator"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></span>
+              <span class="tab-text">Calculadora</span>
+            </button>
+
+            <button
+              type="button"
+              class="tab-btn"
+              :class="{ active: activeView === 'admin' }"
+              aria-label="Administração"
+              @click="activeView = 'admin'"
+            >
+              <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings-icon lucide-settings"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></span>
+              <span class="tab-text">Administração</span>
+            </button>
+
+            <button
+              type="button"
+              class="btn-secondary logout-btn"
+              aria-label="Sair"
+              @click="handleLogout"
+            >
+              <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-log-out-icon lucide-log-out"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg></span>
+              <span class="tab-text">Sair</span>
+            </button>
+          </template>
 
           <button
-            v-if="canManage"
+            v-else
             type="button"
-            class="tab-btn"
-            :class="{ active: activeView === 'admin' }"
-            aria-label="Administração"
-            @click="activeView = 'admin'"
+            class="btn-secondary admin-login-btn"
+            aria-label="Acesso Administrativo"
+            @click="openAdminLogin"
           >
-            <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings-icon lucide-settings"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></span>
-            <span class="tab-text">Administração</span>
-          </button>
-
-          <button
-            type="button"
-            class="btn-secondary logout-btn"
-            aria-label="Sair"
-            @click="handleLogout"
-          >
-            <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-log-out-icon lucide-log-out"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg></span>
-            <span class="tab-text">Sair</span>
+            <span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+            <span class="tab-text">Administrativo</span>
           </button>
         </div>
       </div>
     </header>
 
-    <section v-if="!isAuthenticated" class="login-wrapper">
-      <article class="card login-card">
-        <h2>Acesso do profissional</h2>
-        <p class="muted">
-          Entre com seu usuário e senha para acessar a ferramenta de dosagem.
-        </p>
-
-        <form class="stack-form" @submit.prevent="handleLogin">
-          <label class="field-group">
-            <span>Usuário</span>
-            <input
-              v-model="loginUser"
-              class="input"
-              type="text"
-              placeholder="Digite seu usuário"
-              autocomplete="username"
-            />
-          </label>
-
-          <label class="field-group">
-            <span>Senha</span>
-            <input
-              v-model="loginPassword"
-              class="input"
-              type="password"
-              placeholder="Digite sua senha"
-              autocomplete="current-password"
-            />
-          </label>
-
-          <button type="submit" class="btn-primary" :disabled="loginLoading">
-            {{ loginLoading ? 'Entrando...' : 'Entrar' }}
-          </button>
-        </form>
-
-        <p v-if="loginError" class="error-msg">{{ loginError }}</p>
-      </article>
-
-      <article v-if="showInstallCard" class="card login-card install-card">
-        <div class="install-header">
-          <h3>Instalar app</h3>
-          <span class="badge">PWA</span>
-        </div>
-        <p class="muted">
-          Tenha acesso rápido pela tela inicial do seu dispositivo.
-        </p>
-
-        <div class="install-actions">
-          <button
-            v-if="canInstallApp"
-            type="button"
-            class="btn-primary"
-            @click="triggerInstall"
-          >
-            Instalar app
-          </button>
-          <p v-else class="install-hint">
-            Se o botão não aparecer, siga os passos abaixo.
-          </p>
-        </div>
-
-        <div class="install-steps">
-          <p>
-            <strong>Android (Chrome/Edge):</strong> Menu (três pontos) → Instalar
-            app | Adicionar à tela inicial.
-          </p>
-          <p>
-            <strong>iPhone (Safari):</strong> Compartilhar → Adicionar à Tela de Início.
-          </p>
-          <p>
-            <strong>Chrome/Edge (Windows/MacOS):</strong> Menu (três pontos) → Transmitir, salvar e compartilhar → Instalar Calculadora HUSM | Criar atalho.
-          </p>
-          <p>
-            <strong>Safari (MacOS):</strong> Compartilhar → Adicionar ao Dock.
-          </p>
-        </div>
-      </article>
-    </section>
-
-    <section v-else class="dashboard-shell">
+    <section class="dashboard-shell">
       <section v-if="activeView === 'calculator' || !canManage" class="dashboard-grid">
         <article class="card search-panel">
           <h2>Pesquisar medicamento</h2>
@@ -1687,7 +1657,9 @@ loadMedications()
                 </div>
               </div>
 
-              <p class="med-description">{{ selectedMedication.description }}</p>
+              <p v-if="selectedMedication.description?.trim()" class="med-description">
+                {{ selectedMedication.description }}
+              </p>
 
               <p class="subtitle">Classe</p>
               <ul class="indication-list" v-if="selectedMedication.classes.length > 0">
@@ -1860,13 +1832,40 @@ loadMedications()
       </section>
 
       <section v-if="canManage && activeView === 'admin'" class="admin-layout">
-        <article ref="adminFormRef" class="card admin-form-card" >
-          <h2>Cadastro de medicamentos</h2>
-          <!--<p class="muted">
-            Área administrativa para adicionar novos medicamentos à base local da aplicação.
-          </p>-->
+        <article ref="adminFormRef" class="card admin-form-card">
+          <div class="admin-card-head">
+            <h2>Cadastro</h2>
+            <button
+              type="button"
+              class="collapse-toggle-btn"
+              :aria-expanded="!isAdminFormCollapsed"
+              aria-controls="admin-form-content"
+              :aria-label="isAdminFormCollapsed ? 'Expandir cadastro' : 'Recolher cadastro'"
+              @click="isAdminFormCollapsed = !isAdminFormCollapsed"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                :class="{ rotated: isAdminFormCollapsed }"
+              >
+                <path d="m18 15-6-6-6 6" />
+              </svg>
+            </button>
+          </div>
 
-          <form class="admin-form" @submit.prevent="addMedication">
+          <div
+            id="admin-form-content"
+            class="admin-collapsible-body"
+            :class="{ 'is-collapsed': isAdminFormCollapsed }"
+          >
+            <form class="admin-form" @submit.prevent="addMedication">
             <fieldset class="field-group presentation-type-fieldset">
               <legend class="field-label-text">Apresentação do medicamento</legend>
               <div class="presentation-type-grid">
@@ -1930,14 +1929,28 @@ loadMedications()
               />
             </label>
 
-            <label class="field-group">
-              <span>Descrição breve</span>
+            <div class="field-group description-toggle-group">
+              <div class="field-head-row">
+                <span class="field-label-text">Descrição breve</span>
+                <label class="switch-label" for="med-description-toggle">
+                  <span>{{ newMedication.hasDescription ? 'Ativada' : 'Desativada' }}</span>
+                  <input
+                    id="med-description-toggle"
+                    v-model="newMedication.hasDescription"
+                    type="checkbox"
+                    switch
+                    role="switch"
+                    class="toggle-switch"
+                  />
+                </label>
+              </div>
               <textarea
+                v-if="newMedication.hasDescription"
                 v-model="newMedication.description"
                 class="input textarea"
                 placeholder="Descrição clínica resumida do medicamento"
               ></textarea>
-            </label>
+            </div>
 
             <label class="field-group">
               <span>Classe (separar por vírgula para mais de um item)</span>
@@ -1959,22 +1972,8 @@ loadMedications()
             </label>
 
             <fieldset class="field-group redilution-mode-fieldset">
-              <legend>Modo de Rediluição</legend>
-              <p class="hint">Selecione uma ou mais formas de configurar a rediluição deste medicamento.</p>
-              <div class="redilution-mode-grid">
-                <label
-                  v-for="cat in redilutionModeCategories"
-                  :key="cat.id"
-                  class="checkbox-card-label"
-                >
-                  <input
-                    v-model="newMedication.redilutionModes"
-                    type="checkbox"
-                    :value="cat.id"
-                  />
-                  <span>{{ cat.label }}</span>
-                </label>
-              </div>
+              <legend>Modo de Diluição</legend>
+              <p class="hint">Ative uma ou mais formas de configurar a rediluição deste medicamento.</p>
             </fieldset>
 
             <div class="dual-redilution-configs">
@@ -1987,37 +1986,28 @@ loadMedications()
                 <div class="field-head-row">
                   <div class="head-title-wrap">
                     <h3>{{ item.label }}</h3>
-                    <span v-if="newMedication[item.key].disabled" class="badge badge-warning">Desativado</span>
                   </div>
 
                   <div class="head-actions">
-                    <template v-if="!newMedication[item.key].disabled">
-                      <label class="checkbox-inline-label">
-                        <input v-model="newMedication[item.key].notApplicable" type="checkbox" />
-                        <span>Não se aplica / Outras regras</span>
-                      </label>
-                      <button
-                        type="button"
-                        class="btn-danger"
-                        title="Desativar este tipo de diluição (não considerar na calculadora)"
-                        aria-label="Desativar este tipo"
-                        @click="newMedication[item.key].disabled = true"
-                      >
-                          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" style="margin: 4px 0px 0px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-trash-icon lucide-trash"><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                      </button>
-                    </template>
-                    <template v-else>
-                      <button
-                        type="button"
-                        class="btn-secondary compact"
-                        @click="newMedication[item.key].disabled = false"
-                      >
-                        ↺ Reativar {{ item.label }}
-                      </button>
-                    </template>
+                    <input
+                      :id="`redilution-toggle-${item.key}`"
+                      type="checkbox"
+                      switch
+                      role="switch"
+                      class="toggle-switch"
+                      :checked="!newMedication[item.key].disabled"
+                      :aria-label="`Ativar ou desativar ${item.label}`"
+                      :title="newMedication[item.key].disabled ? `Ativar ${item.label}` : `Desativar ${item.label}`"
+                      @change="newMedication[item.key].disabled = !$event.target.checked"
+                    />
                   </div>
                 </div>
-
+                <div>
+                  <label v-if="!newMedication[item.key].disabled" class="checkbox-inline-label">
+                    <input v-model="newMedication[item.key].notApplicable" type="checkbox" />
+                    <span>Não se aplica / Outras regras</span>
+                  </label>
+                </div>
                 <div v-if="!newMedication[item.key].disabled">
                   <div v-if="!newMedication[item.key].notApplicable" class="redilution-intervals">
                     <button
@@ -2080,7 +2070,7 @@ loadMedications()
                   <div class="redilution-observations-wrap">
                     <label class="checkbox-inline-label obs-toggle">
                       <input v-model="newMedication[item.key].hasObservations" type="checkbox" />
-                      <span>Adicionar observações para {{ item.label }}</span>
+                      <span>Adicionar observações:</span>
                     </label>
                     <div v-if="newMedication[item.key].hasObservations" class="obs-input-wrap">
                       <textarea
@@ -2110,7 +2100,7 @@ loadMedications()
             <div class="admin-actions">
               <button
                 type="submit"
-                class="btn-primary"
+                class="btn-primary full"
                 :disabled="adminLoading"
               >
                 {{ adminLoading ? 'Salvando...' : isEditingMedication ? 'Salvar alterações' : 'Adicionar medicamento' }}
@@ -2118,7 +2108,7 @@ loadMedications()
               <button
                 v-if="isEditingMedication"
                 type="button"
-                class="btn-secondary"
+                class="btn-secondary full"
                 :disabled="adminLoading"
                 @click="cancelMedicationEdition"
               >
@@ -2127,82 +2117,215 @@ loadMedications()
             </div>
           </form>
 
-          <p v-if="adminError" class="error-msg">{{ adminError }}</p>
-          <p v-if="adminSuccess" class="success-msg">{{ adminSuccess }}</p>
+            <p v-if="adminError" class="error-msg">{{ adminError }}</p>
+            <p v-if="adminSuccess" class="success-msg">{{ adminSuccess }}</p>
+          </div>
         </article>
 
-        <article ref="adminListRef" class="card admin-list-card">
-          <h2>Medicamentos adicionados</h2>
-          <p class="muted">Total de cadastros: {{ medications.length }}</p>
-
-          <p class="muted">
-            Pesquise por nome, apresentação ou classe. Pressione Enter para editar o
-            primeiro resultado.
-          </p>
-
-          <div class="search-box">
-            <input
-              v-model="adminSearchTerm"
-              class="input search-input"
-              type="text"
-              placeholder="Ex.: dipirona, ceftriaxona, antifúngico"
-              @keyup.enter="commitAdminSearch"
-            />
+        <article
+          ref="adminListRef"
+          class="card admin-list-card"
+          :class="{ 'is-collapsed': isAdminListCollapsed }"
+        >
+          <div class="admin-card-head">
+            <h2>Medicamentos cadastrados</h2>
             <button
-              v-if="adminSearchTerm"
               type="button"
-              class="clear-btn"
-              aria-label="Limpar busca"
-              @click="clearAdminSearch"
+              class="collapse-toggle-btn"
+              :aria-expanded="!isAdminListCollapsed"
+              aria-controls="admin-list-content"
+              :aria-label="isAdminListCollapsed ? 'Expandir medicamentos cadastrados' : 'Recolher medicamentos cadastrados'"
+              @click="isAdminListCollapsed = !isAdminListCollapsed"
             >
-              ×
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                :class="{ rotated: isAdminListCollapsed }"
+              >
+                <path d="m18 15-6-6-6 6" />
+              </svg>
             </button>
           </div>
 
-          <ul v-if="adminFilteredMedications.length > 0" class="admin-med-list">
-            <li
-              v-for="medication in adminFilteredMedications"
-              :key="medication.id"
-              class="admin-med-item"
-              :class="{ editing: editingMedicationId === medication.id }"
-            >
-              <div>
-                <strong>{{ medication.name }}</strong>
-                <p class="admin-meta">{{ medication.variation }}</p>
-                <p class="admin-meta">
-                  {{ medication.amountMg }} mg em {{ medication.volumeMl }} mL
-                </p>
-                <p v-if="editingMedicationId === medication.id" class="editing-tag">
-                  Em edição
-                </p>
-              </div>
+          <div
+            id="admin-list-content"
+            class="admin-list-body admin-collapsible-body"
+            :class="{ 'is-collapsed': isAdminListCollapsed }"
+          >
+            <p class="muted">Total de cadastros: {{ medications.length }}</p>
 
-              <div class="admin-item-actions">
-                <button
-                  type="button"
-                  class="btn-secondary compact"
-                  :disabled="adminLoading"
-                  @click="editMedicationFromAdminSearch(medication)"
-                >
-                  Editar
-                </button>
-                <button
-                  type="button"
-                  class="btn-danger compact"
-                  :disabled="adminLoading"
-                  @click="removeCustomMedication(medication.id)"
-                >
-                  Remover
-                </button>
-              </div>
-            </li>
-          </ul>
-          <p v-else class="empty-text">
-            {{ adminSearchTerm ? 'Nenhum medicamento encontrado.' : 'Nenhum medicamento cadastrado.' }}
-          </p>
+            <p class="muted">
+              Pesquise por nome, apresentação ou classe. Pressione Enter para editar o
+              primeiro resultado.
+            </p>
+
+            <div class="search-box">
+              <input
+                v-model="adminSearchTerm"
+                class="input search-input"
+                type="text"
+                placeholder="Ex.: dipirona, ceftriaxona, antifúngico"
+                @keyup.enter="commitAdminSearch"
+              />
+              <button
+                v-if="adminSearchTerm"
+                type="button"
+                class="clear-btn"
+                aria-label="Limpar busca"
+                @click="clearAdminSearch"
+              >
+                ×
+              </button>
+            </div>
+
+            <ul v-if="adminFilteredMedications.length > 0" class="admin-med-list">
+              <li
+                v-for="medication in adminFilteredMedications"
+                :key="medication.id"
+                class="admin-med-item"
+                :class="{ editing: editingMedicationId === medication.id }"
+              >
+                <div>
+                  <strong>{{ medication.name }}</strong>
+                  <p class="admin-meta">{{ medication.variation }}</p>
+                  <p class="admin-meta">
+                    {{ medication.amountMg }} mg em {{ medication.volumeMl }} mL
+                  </p>
+                  <p v-if="editingMedicationId === medication.id" class="editing-tag">
+                    Em edição
+                  </p>
+                </div>
+
+                <div class="admin-item-actions">
+                  <button
+                    type="button"
+                    class="btn-secondary compact"
+                    :disabled="adminLoading"
+                    @click="editMedicationFromAdminSearch(medication)"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-danger compact"
+                    :disabled="adminLoading"
+                    @click="removeCustomMedication(medication.id)"
+                  >
+                    Remover
+                  </button>
+                </div>
+              </li>
+            </ul>
+            <p v-else class="empty-text">
+              {{ adminSearchTerm ? 'Nenhum medicamento encontrado.' : 'Nenhum medicamento cadastrado.' }}
+            </p>
+          </div>
         </article>
       </section>
     </section>
+
+    <article v-if="showInstallCard" class="card install-card">
+      <div class="install-header">
+        <h3>Instalar app</h3>
+        <span class="badge">PWA</span>
+      </div>
+      <p class="muted">
+        Tenha acesso rápido pela tela inicial do seu dispositivo.
+      </p>
+
+      <div class="install-actions">
+        <button
+          v-if="canInstallApp"
+          type="button"
+          class="btn-primary"
+          @click="triggerInstall"
+        >
+          Instalar app
+        </button>
+        <p v-else class="install-hint">
+          Se o botão não aparecer, siga os passos abaixo.
+        </p>
+      </div>
+
+      <div class="install-steps">
+        <p>
+          <strong>Android (Chrome/Edge):</strong> Menu (três pontos) → Instalar
+          app | Adicionar à tela inicial.
+        </p>
+        <p>
+          <strong>iPhone (Safari):</strong> Compartilhar → Adicionar à Tela de Início.
+        </p>
+        <p>
+          <strong>Chrome/Edge (Windows/MacOS):</strong> Menu (três pontos) → Transmitir, salvar e compartilhar → Instalar Calculadora HUSM | Criar atalho.
+        </p>
+        <p>
+          <strong>Safari (MacOS):</strong> Compartilhar → Adicionar ao Dock.
+        </p>
+      </div>
+    </article>
+
+    <dialog
+      ref="adminDialogRef"
+      class="admin-login-dialog"
+      closedby="any"
+      aria-labelledby="admin-login-title"
+      @close="onAdminDialogClose"
+    >
+      <div class="modal-card admin-dialog-card">
+        <div class="modal-header">
+          <h1 id="admin-login-title" class="dialog-title">Acesso administrativo</h1>
+          <button
+            type="button"
+            class="modal-close"
+            aria-label="Fechar"
+            @click="closeAdminLogin"
+          >
+            ×
+          </button>
+        </div>
+        <p class="muted">
+          Entre com usuário e senha de administrador para gerenciar os medicamentos.
+        </p>
+
+        <form class="stack-form" @submit.prevent="handleLogin">
+          <label class="field-group">
+            <span>Usuário</span>
+            <input
+              v-model="loginUser"
+              class="input"
+              type="text"
+              placeholder="Digite seu usuário"
+              autocomplete="username"
+              autofocus
+            />
+          </label>
+
+          <label class="field-group">
+            <span>Senha</span>
+            <input
+              v-model="loginPassword"
+              class="input"
+              type="password"
+              placeholder="Digite sua senha"
+              autocomplete="current-password"
+            />
+          </label>
+
+          <button type="submit" class="btn-primary" :disabled="loginLoading">
+            {{ loginLoading ? 'Entrando...' : 'Entrar' }}
+          </button>
+        </form>
+
+        <p v-if="loginError" class="error-msg">{{ loginError }}</p>
+      </div>
+    </dialog>
 
     <footer class="app-footer">
       <button type="button" class="footer-link" @click="openAbout">

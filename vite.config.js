@@ -15,7 +15,9 @@ export default defineConfig({
         'images/app_icon167x167.png',
         'images/app_icon152x152.png',
         'images/app_icon.png',
-        'images/ampola.svg'
+        'images/ampola.svg',
+        'images/marca/Marca horizontal slogan png.png',
+        'images/marca/Marca horizontal png.png'
       ],
       manifest: {
         name: 'Calculadora HUSM',
@@ -25,8 +27,8 @@ export default defineConfig({
         start_url: './',
         scope: './',
         display: 'standalone',
-        background_color: '#f3fbf9',
-        theme_color: '#0f766e',
+        background_color: '#f2fafb',
+        theme_color: '#30a7b5',
         icons: [
           {
             src: 'images/app_icon192x192.png',
